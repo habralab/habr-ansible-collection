@@ -40,6 +40,7 @@ mongodb_security_keyfile_path: /etc/mongodb-keyfile
 mongodb_security_keyfile_state: unmanaged
 mongodb_security_keyfile_content: ""
 
+mongodb_admin_bootstrap: false
 mongodb_admin_database: admin
 mongodb_admin_user: ""
 mongodb_admin_password: ""
@@ -49,3 +50,13 @@ mongodb_admin_roles:
 
 mongodb_bootstrap_host: 127.0.0.1
 mongodb_bootstrap_no_log: true
+
+mongodb_assets: []
+mongodb_assets_python_packages:
+  - python3-pymongo
+mongodb_assets_login_host: "{{ mongodb_bootstrap_host }}"
+mongodb_assets_login_port: "{{ mongodb_net_port }}"
+mongodb_assets_login_database: "{{ mongodb_admin_database }}"
+mongodb_assets_login_user: "{{ mongodb_admin_user }}"
+mongodb_assets_login_password: "{{ mongodb_admin_password }}"
+mongodb_assets_replica_set: "{{ mongodb_replica_set_name }}"
