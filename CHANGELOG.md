@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [4.0.1] - 2026-12-19
+
+### Changed
+- Run collection lint and MongoDB role tests in GitHub Actions.
+
 ## [4.0.0] - 2026-12-19
 
 ### Breaking Changes
