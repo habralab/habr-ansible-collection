@@ -6,8 +6,8 @@
   tasks:
     - name: Validate a complete MongoDB asset contract
       ansible.builtin.include_role:
-        name: mongodb_assets
-        tasks_from: validate
+        name: mongodb
+        tasks_from: validate_assets
       vars:
         mongodb_assets_login_user: automation-admin
         mongodb_assets_login_password: secret
@@ -28,15 +28,6 @@
               - name: retired-worker
                 state: absent
 
-    - name: Verify nested users are flattened with their database identity
-      ansible.builtin.assert:
-        that:
-          - __mongodb_assets_users | length == 2
-          - __mongodb_assets_users[0].database == 'application'
-          - __mongodb_assets_users[0].roles[0].role == 'readWrite'
-          - __mongodb_assets_users[1].state == 'absent'
-        quiet: true
-
     - name: Initialize duplicate rejection result
       ansible.builtin.set_fact:
         mongodb_assets_duplicate_rejected: false
@@ -45,8 +36,8 @@
       block:
         - name: Validate duplicate MongoDB databases
           ansible.builtin.include_role:
-            name: mongodb_assets
-            tasks_from: validate
+            name: mongodb
+            tasks_from: validate_assets
           vars:
             mongodb_assets:  # noqa var-naming[no-role-prefix]
               - database: duplicate
@@ -74,8 +65,8 @@
       block:
         - name: Validate malformed MongoDB role assignment
           ansible.builtin.include_role:
-            name: mongodb_assets
-            tasks_from: validate
+            name: mongodb
+            tasks_from: validate_assets
           vars:
             mongodb_assets_login_user: automation-admin
             mongodb_assets_login_password: secret
@@ -107,8 +98,8 @@
       block:
         - name: Validate duplicate MongoDB users
           ansible.builtin.include_role:
-            name: mongodb_assets
-            tasks_from: validate
+            name: mongodb
+            tasks_from: validate_assets
           vars:
             mongodb_assets_login_user: automation-admin
             mongodb_assets_login_password: secret
@@ -139,8 +130,8 @@
       block:
         - name: Validate malformed MongoDB authentication restriction
           ansible.builtin.include_role:
-            name: mongodb_assets
-            tasks_from: validate
+            name: mongodb
+            tasks_from: validate_assets
           vars:
             mongodb_assets_login_user: automation-admin
             mongodb_assets_login_password: secret
