@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## [4.0.0] - 2026-12-19
+
+### Breaking Changes
+- `mongodb`: Set `mongodb_admin_bootstrap: true` during initial provisioning to create the first administrator. Enabling authorization alone leaves database users alone.
+- `mongodb` and `mongodb_assets`: Run application user management on a writable endpoint. A secondary or arbiter skips user management.
+
+### Changed
+- `mongodb`: Manage application users alongside the server and use PyMongo for bootstrap. Ubuntu's PyMongo 3.11 packages are supported. `mongodb_assets` remains available for existing playbooks.
+
 ## [3.15.0] - 2026-12-19
 
 ### Added
