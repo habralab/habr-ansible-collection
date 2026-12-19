@@ -3,7 +3,8 @@
 Installs and configures MongoDB Community Server from the official MongoDB APT
 repository on Ubuntu. The role manages one `mongod` service and can explicitly
 take ownership of a declarative YAML configuration, keyfile authorization, and
-bootstrap of a single-member replica set.
+bootstrap of a single-member replica set. It can also manage application users
+and their database-scoped privileges.
 
 ## Compatibility
 
@@ -117,6 +118,7 @@ mongodb_config_manage: true
 mongodb_security_authorization: true
 mongodb_security_keyfile_state: present
 mongodb_security_keyfile_content: "{{ vault_mongodb_keyfile }}"
+mongodb_admin_bootstrap: true
 mongodb_admin_user: ansible-admin
 mongodb_admin_password: "{{ vault_mongodb_admin_password }}"
 mongodb_admin_roles:
@@ -124,15 +126,156 @@ mongodb_admin_roles:
     db: admin
 ```
 
-On a new deployment, the role starts `mongod` with keyfile access control,
-initiates the replica set through MongoDB's localhost exception, waits for a
-primary, and creates the first administrator. Subsequent runs authenticate and
-verify health without recreating or rotating the administrator.
+`mongodb_replica_set_initiate: true` explicitly requests one-member replica
+initialization. `mongodb_admin_bootstrap: true` explicitly requests creation
+of the first administrator. Both default to `false`. With both enabled,
+the role starts `mongod` with keyfile access control, initializes the replica
+set, waits for its primary, and creates the first administrator through the
+localhost exception. Repeating bootstrap verifies an existing administrator
+without rotating its password.
+
+Keep `mongodb_security_authorization: true` after provisioning. Clear the
+two bootstrap requests once the initial setup is complete. For an
+existing standalone server, request first-administrator bootstrap without
+setting the replica-set inputs.
 
 The keyfile must contain 6-1024 base64 characters. It is written as
 `mongodb:mongodb` with mode `0400`. Store both keyfile and password values in
 Ansible Vault. `mongodb_security_keyfile_state` defaults to `unmanaged`; use
 `absent` only for deliberate cleanup of the configured keyfile path.
+
+## Application Users
+
+Set `mongodb_assets` to the desired application accounts. The default empty
+list leaves application users unchanged. The role connects directly to the
+configured endpoint. It applies the user list on a writable standalone or
+replica-set primary and skips secondary members and arbiters. The same
+inventory can target every member of a replica set. The play reports which
+endpoints skipped user management, including when a member reports no
+primary. Rerun after an election if user management did not complete.
+
+The user management inputs default to the server role's corresponding
+settings:
+
+| Application user input | Default source |
+|------------------------|----------------|
+| `mongodb_assets_login_host` | `mongodb_bootstrap_host` |
+| `mongodb_assets_login_port` | `mongodb_net_port` |
+| `mongodb_assets_login_database` | `mongodb_admin_database` |
+| `mongodb_assets_login_user` | `mongodb_admin_user` |
+| `mongodb_assets_login_password` | `mongodb_admin_password` |
+| `mongodb_assets_replica_set` | `mongodb_replica_set_name` |
+
+`mongodb_assets_replica_set` checks the endpoint's replica-set name.
+Bootstrap and application user management require PyMongo 3.11 or newer in
+Ansible's target Python. `mongodb_assets_python_packages` defaults to
+`[python3-pymongo]`, including on Ubuntu 22.04 and 24.04 with PyMongo 3.11.
+The role accepts those packages and uses strict module compatibility checks
+with PyMongo 4 and newer. Set the package list to empty if the target
+interpreter already has a compatible PyMongo installation.
+Server-only operation without bootstrap or application users skips the Python
+driver setup.
+
+## Contract
+
+Each database entry accepts only:
+
+- `database`: Required non-empty application and authentication database name.
+- `state`: Required and currently limited to `present`.
+- `users`: Required list, which may be empty.
+
+The database entry declares a namespace but does not independently create or
+drop it. Removing an entry does not remove undeclared users or data.
+
+Each user entry accepts:
+
+- `name`: Required non-empty user name.
+- `state`: `present` or `absent`.
+- `password`: Required and non-empty for `present`; forbidden for `absent`.
+- `roles`: Required non-empty list for `present`; each role must be an explicit
+  `{role, db}` mapping.
+- `update_password`: `on_create` by default; `always` is an explicit rotation
+  request.
+- `authentication_restrictions`: Optional list of mappings containing
+  `clientSource` and/or `serverAddress` string lists.
+
+Omitting `authentication_restrictions` means the desired restriction list is
+empty. Consequently, a later role or restriction change also removes
+previously configured restrictions. Use an explicit list whenever restrictions
+must remain present.
+
+MongoDB identifies accounts as `name@database`; network origin is not part of
+the account identity. The role grants no implicit privileges. In particular,
+it does not default to `readWrite` or any administrative role.
+
+## Example
+
+```yaml
+mongodb_assets_login_host: 127.0.0.1
+mongodb_assets_login_database: admin
+mongodb_assets_login_user: automation-admin
+mongodb_assets_login_password: "{{ vault_mongodb_admin_password }}"
+mongodb_assets_replica_set: application-rs
+
+mongodb_assets:
+  - database: application
+    state: present
+    users:
+      - name: application
+        state: present
+        password: "{{ vault_application_mongodb_password }}"
+        roles:
+          - role: readWrite
+            db: application
+        authentication_restrictions:
+          - clientSource:
+              - 127.0.0.1
+              - ::1
+```
+
+The corresponding URI is conceptually:
+
+```text
+mongodb://application:<password>@127.0.0.1:27017/application?authSource=application&replicaSet=application-rs
+```
+
+Cross-database roles remain explicit:
+
+```yaml
+mongodb_assets:
+  - database: reporting
+    state: present
+    users:
+      - name: reporting-worker
+        state: present
+        password: "{{ vault_reporting_mongodb_password }}"
+        roles:
+          - role: readWrite
+            db: reporting
+          - role: read
+            db: application
+```
+
+## Password Rotation
+
+MongoDB cannot compare a supplied plaintext password with the stored
+credential. `update_password: on_create` therefore preserves idempotency and
+does not rotate an existing password. For a controlled rotation, update the
+secret, temporarily set `update_password: always`, apply once, then restore
+`on_create`. Leaving `always` enabled reports a change on every run.
+
+## User Removal
+
+Removing a user does not drop its database, collections, or data:
+
+```yaml
+mongodb_assets:
+  - database: application
+    state: present
+    users:
+      - name: retired-worker
+        state: absent
+```
 
 ## Check Mode
 
@@ -140,6 +283,9 @@ On an unprepared host, check mode validates the platform and reports package
 changes without assuming that the package-created `mongodb` account or binaries
 already exist. Replica-set initiation and first-user creation run only in normal
 mode. On a prepared host, configuration and service state are checked normally.
+Application user checks query the running endpoint when PyMongo is already
+installed. On a fresh host, check mode can report the package changes before
+it can inspect database users.
 
 ## Tags
 
@@ -147,8 +293,12 @@ mode. On a prepared host, configuration and service state are checked normally.
 - `mongodb_repository`
 - `mongodb_packages`
 - `mongodb_config`
-- `mongodb_security`
-- `mongodb_replica_set`
+- `mongodb_security` applies MongoDB configuration and keyfile settings.
+- `mongodb_bootstrap` and `mongodb_replica_set` run the requested bootstrap
+  against an already-running server.
+- `mongodb_assets`
+- `mongodb_assets_packages`
+- `mongodb_assets_users`
 
 ## Migration From The Legacy Role
 
@@ -161,10 +311,25 @@ mode. On a prepared host, configuration and service state are checked normally.
 - The unversioned exporter binary from Habr storage is intentionally not
   migrated. Exporter lifecycle belongs in a separately versioned role.
 
+## Upgrading from `mongodb_assets`
+
+Move the existing `mongodb_assets` list into the server role's inputs and
+remove the second role invocation. The compatibility role remains available
+for playbooks that manage users on an existing MongoDB server. Both entry
+points now require a writable endpoint for user management. Target all replica
+members, or a separately managed endpoint that tracks the primary.
+
+Existing provisioning playbooks that relied on `mongodb_security_authorization`
+to create the first administrator must add `mongodb_admin_bootstrap: true`
+to their initial provisioning run.
+
+The server role removes the former `/usr/local/libexec/habr-mongodb` bootstrap
+script directory. Bootstrap no longer requires `mongosh`.
+
 ## Non-goals
 
 - Multi-member replica-set orchestration or reconfiguration.
 - Sharding.
-- Application database/user lifecycle beyond the first administrator.
+- Application database contents, collections, and indexes.
 - Exporter installation.
 - In-place major-version upgrades.
